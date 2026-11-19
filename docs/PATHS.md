@@ -49,7 +49,7 @@ Fetch is two calls at most. Metadata runs once. A caption that already has the l
 1. Agent uses Twos MCP `get_list` / `list_lists`.
 2. Writes URLs to `cache/twos-mcp-urls.txt`.
 3. `python scripts/gather.py --from-file cache/twos-mcp-urls.txt --emit-twos-payload`
-4. Agent calls Twos MCP `create_list` + `create_thing(s)` from `twos_mcp_writeback`.
+4. Book Rex Inbox: write the extract onto the existing thing’s note, add one `gram-gatherer`-tagged line per named book on the matching shelf, and move that source thing to Book Rex Archive. Any other list: `create_list` + `create_thing(s)` from `twos_mcp_writeback`.
 
 **Skill:** `gram-gatherer-twos-mcp`  
 **Needs:** Twos MCP enabled in this Cursor session (desktop or cloud with MCP configured).

@@ -2,9 +2,9 @@
 
 Paste Instagram post/reel URLs (or drain a Twos list). A Python CLI extracts recipes, books, albums, workouts, and other items into searchable markdown under `library/`. Twos can be the capture inbox and the place extracted text lands again — either via Cursor’s Twos MCP or the Twos REST API.
 
-## What’s working now (Sep 2026)
+## What’s working now (Nov 2026)
 
-- **Twos MCP path:** read a Twos list → `--from-file` batch gather → create a dated Twos list (e.g. `_gram-gatherer_YYYY-MM-DD`) with visible titles
+- **Twos MCP path:** read a Twos list → `--from-file` batch gather. Book Rex Inbox writes the extract onto the existing thing, adds one `gram-gatherer`-tagged shelf line per book, and moves the source post to Book Rex Archive. Any other list still becomes a dated Twos list (e.g. `_gram-gatherer_YYYY-MM-DD`).
 - **Twos REST path:** `--from-twos` / `--to-twos` with `TWOS_API_KEY` for headless drain + write-back
 - **Caption-first extract:** if the caption already has the list, skip media
 - **Carousel OCR only:** Tesseract runs only on **2+ stills with no video** (not reel thumbnails)
@@ -23,7 +23,8 @@ flowchart LR
   agent -->|URL file| cli[gather.py --from-file]
   cli --> library[library markdown]
   cli -->|emit payload| agent
-  agent -->|MCP create_list| twosOut["_gram-gatherer_DATE Twos list"]
+  agent -->|Book Rex Inbox| shelves[Shelf lines plus Book Rex Archive]
+  agent -->|any other list| twosOut["_gram-gatherer_DATE Twos list"]
 ```
 
 ### End-to-end (Twos REST)
@@ -74,13 +75,31 @@ py -3 scripts/gather.py "URL" --caption "pasted caption" --media "path/to/video.
 
 1. Agent reads the Twos list via MCP and writes Instagram URLs to a file.
 2. CLI drains the file into `library/`.
-3. Agent creates a new Twos list (name like `_gram-gatherer_2026-09-29`) with titles as visible bullets.
+3. Twos write-back depends on the source list. Book Rex Inbox is filed in place. Any other list becomes a new Twos list (name like `_gram-gatherer_2026-09-29`).
 
 ```bash
 py -3 scripts/gather.py --from-file cache/twos-mcp-urls.txt --cookies-from-browser opera --emit-twos-payload \
   --twos-source-title "Saved Instagram" \
   --twos-output-title "_gram-gatherer_2026-09-29"
 ```
+
+`--twos-output-title` names the new list for a source that is not Book Rex Inbox.
+
+#### Book Rex Inbox
+
+Book Rex Inbox stays the capture list. After a gather of that list:
+
+1. The extract is written onto the note of the thing that already holds the Instagram link. The thing’s title and URL stay as they are.
+2. Each book the note actually names becomes its own shelf line: `Title by Author`, type dash, tag `gram-gatherer`, no link. A title already on that shelf is skipped.
+3. The source thing, still carrying the link and the note, moves to **Book Rex Archive** (linked from Book Rex).
+4. A note that does not name the books stays in the inbox, as does a post that never downloaded.
+
+Shelves already on Book Rex:
+
+- **Fiction Books** — Science Fiction Books, Fantasy Books
+- **Non-Fiction Books** — Science Books, Business & Economics Books, Philosophy Books, History Books
+
+A post whose books share one child shelf goes there. A post with no closer shelf lands on Fiction Books or Non-Fiction Books. `library/` remains the searchable copy of the full extract.
 
 Skills: `gram-gatherer` (single URL), `gram-gatherer-twos-mcp` (Twos in/out). Path chooser: [docs/PATHS.md](docs/PATHS.md).
 
