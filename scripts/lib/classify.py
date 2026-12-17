@@ -421,9 +421,14 @@ def extract_key_capo(text: str) -> str:
     return ", ".join(parts)
 
 
+SONG_HASHTAG_RE = re.compile(r"#\w*(?:tabs?|chords?|fingerstyle|guitar\w*)\b", re.I)
+
+
 def _song_score(text: str) -> int:
     lowered = (text or "").lower()
     score = _score(lowered, SONG_WORDS)
+    if SONG_HASHTAG_RE.search(text or ""):
+        score += 1
     if extract_chords(text):
         score += 2
     return score
@@ -432,7 +437,11 @@ def _song_score(text: str) -> int:
 def is_song_text(text: str) -> bool:
     """Tabs/chords reel: a strong word (chords, tab, capo…) or a written chord line."""
     lowered = (text or "").lower()
-    return _score(lowered, SONG_STRONG_WORDS) >= 1 or _song_score(text or "") >= 2
+    return (
+        _score(lowered, SONG_STRONG_WORDS) >= 1
+        or bool(re.search(r"#\w*(?:tabs?|chords?)\b", lowered))
+        or _song_score(text or "") >= 2
+    )
 
 
 def structure_item(text: str, fallback_author: str = "") -> StructuredItem:
@@ -464,6 +473,7 @@ def structure_item(text: str, fallback_author: str = "") -> StructuredItem:
             item.fields["artist"] = author or _author_guess(text)
         item.fields["notes"] = _first_sentence(text)
     elif item_type == "song":
+        item.title = _song_title(text) or item.title
         item.chords = extract_chords(text)
         item.progressions = extract_progressions(text)
         item.fields["artist"] = _song_artist(text)
@@ -539,6 +549,21 @@ def _first_sentence(text: str) -> str:
         return ""
     parts = re.split(r"(?<=[.!?])\s+", cleaned, maxsplit=1)
     return parts[0][:280]
+
+
+SONG_TITLE_RES = (
+    re.compile(r"^\s*(?:learn|how to play|play)\s+(?P<t>.+?)\s+(?:on|with|using|in)\s+", re.I),
+    re.compile(r"^\s*(?P<t>.+?)\s+(?:guitar\s+|bass\s+|ukulele\s+)?(?:tabs?|chords?)\b", re.I),
+)
+
+
+def _song_title(text: str) -> str:
+    first = _strip_tags(title_from_text(text, max_len=120))
+    for pattern in SONG_TITLE_RES:
+        match = pattern.match(first)
+        if match:
+            return match.group("t").strip(" -–—:,.\"'")
+    return first.strip(" -–—:,.")
 
 
 def _mention_guess(text: str) -> str:

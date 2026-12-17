@@ -16,7 +16,13 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from lib.classify import caption_sufficient, classify, extract_album_mentions, is_song_text
+from lib.classify import (
+    _chord_line,
+    caption_sufficient,
+    classify,
+    extract_album_mentions,
+    is_song_text,
+)
 from lib.fetch import FetchResult
 
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".heic", ".heif"}
@@ -316,6 +322,8 @@ def _frame_ocr_video(
 
     ocr = _ocr_images(frame_paths)
     text = _dedupe_ocr_lines(ocr.text) if ocr.text else ""
+    if music_mode and text:
+        text = _drop_ocr_noise(text)
     skipped = list(sampled.skipped) + list(ocr.skipped)
     if not text and not skipped:
         skipped.append("ocr-frames: OCR returned no text")
@@ -471,6 +479,31 @@ def _dedupe_ocr_lines(text: str) -> str:
         seen.add(norm)
         out.append(line)
     return "\n".join(out)
+
+
+TAB_LINE_RE = re.compile(r"^[A-Ga-g]?\s*[|:]?[-–—~\d\s|hpbrx/\\]{5,}$")
+
+
+def _drop_ocr_noise(text: str) -> str:
+    """Keep readable overlay text, chord lines and tab-looking lines from music frames.
+
+    Tesseract turns scrolling tab graphics and guitar necks into short symbol
+    fragments; those would bury the real title/caption text in ## Raw.
+    """
+    kept: list[str] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        letters = sum(ch.isalpha() for ch in line)
+        words = [w for w in re.findall(r"[A-Za-z']+", line) if len(w) >= 3]
+        if _chord_line(line):
+            kept.append(line)
+        elif TAB_LINE_RE.match(line) and sum(ch.isdigit() for ch in line) >= 2:
+            kept.append(line)
+        elif len(words) >= 2 and letters / max(len(line), 1) >= 0.7:
+            kept.append(line)
+    return "\n".join(kept)
 
 
 def _ocr_images(images: list[Path]) -> _Piece:

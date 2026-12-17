@@ -122,6 +122,31 @@ class SongTests(unittest.TestCase):
         self.assertEqual(item.chords, ["Em", "G", "D", "A7sus4", "C"])
         self.assertEqual(item.fields["key_capo"], "Capo 2")
 
+    def test_hashtag_only_tab_reel_is_a_song(self) -> None:
+        caption = "Jingle belll rock #christmastime #guitartabs #tabs #foryou\n\n11—11-11—"
+        item = structure_item(caption, fallback_author="poster")
+        self.assertEqual(item.item_type, "song")
+        self.assertEqual(item.title, "Jingle belll rock")
+        self.assertFalse(caption_sufficient(caption))
+
+    def test_learn_x_on_guitar_title(self) -> None:
+        item = structure_item(
+            "Learn Carol of the Bells on fingerstyle guitar.\n\n#guitartab #fingerstyle", "Rob"
+        )
+        self.assertEqual(item.item_type, "song")
+        self.assertEqual(item.title, "Carol of the Bells")
+
+    def test_ocr_noise_filter_keeps_titles_chords_and_tab_lines(self) -> None:
+        from lib.extract import _drop_ocr_noise
+
+        raw = "NTT EE ;\nCarol of the Bells\nALT\n0 0 0\nAm F C G\ne|--3--0--|\nFingereyle 4\n\\ Hy),"
+        kept = _drop_ocr_noise(raw).splitlines()
+        self.assertIn("Carol of the Bells", kept)
+        self.assertIn("Am F C G", kept)
+        self.assertIn("e|--3--0--|", kept)
+        self.assertNotIn("NTT EE ;", kept)
+        self.assertNotIn("\\ Hy),", kept)
+
     def test_dense_plan(self) -> None:
         plan = song_frame_plan(20.0)
         self.assertEqual(plan.mode, "dense")
