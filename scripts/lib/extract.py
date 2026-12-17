@@ -16,7 +16,7 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from lib.classify import caption_sufficient
+from lib.classify import caption_sufficient, classify, extract_album_mentions, is_song_text
 from lib.fetch import FetchResult
 
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".heic", ".heif"}
@@ -27,6 +27,17 @@ NON_CAROUSEL_IMAGE_NAMES = {"oembed-thumb.jpg"}
 
 MAX_FRAME_SAMPLES = 12
 MIN_FRAME_SAMPLES = 3
+MAX_SONG_FRAME_SAMPLES = 30
+MIN_SONG_FRAME_SAMPLES = 6
+MAX_ALBUM_CUES = 12
+MIN_CUE_GAP_SECONDS = 3.0
+CUE_AFTER_START_SECONDS = 0.8
+CUE_AFTER_END_SECONDS = 1.2
+ALBUM_CUE_RE = re.compile(
+    r"\b(next up|up next|first up|last up|starting with|number \w+|album (?:number )?\w+|"
+    r"this one|next one|finally|lastly|and then)\b",
+    re.I,
+)
 
 
 def _ensure_heif_support() -> None:
@@ -44,6 +55,8 @@ class ExtractResult:
     caption: str = ""
     ocr_text: str = ""
     transcript: str = ""
+    segments: list[tuple[float, float, str]] = field(default_factory=list)
+    frames: list[tuple[float, str]] = field(default_factory=list)
     sources_used: list[str] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
 
@@ -58,6 +71,7 @@ class FrameSamplePlan:
     count: int
     timestamps: tuple[float, ...]
     duration: float
+    mode: str = "even"
 
     @property
     def interval(self) -> float:
@@ -66,18 +80,68 @@ class FrameSamplePlan:
         return self.duration / (self.count + 1)
 
 
-def frame_sample_plan(duration: float) -> FrameSamplePlan:
-    """Spread up to MAX_FRAME_SAMPLES frames across the reel, skipping 0 and end.
+def frame_sample_plan(
+    duration: float,
+    *,
+    max_samples: int = MAX_FRAME_SAMPLES,
+    min_samples: int = MIN_FRAME_SAMPLES,
+    mode: str = "even",
+) -> FrameSamplePlan:
+    """Spread up to max_samples frames across the reel, skipping 0 and end.
 
-    n = min(12, max(3, round(duration)))
+    n = min(max, max(min, round(duration)))
     timestamps at interval, 2*interval, … where interval = duration / (n + 1)
     """
     if duration <= 0 or math.isnan(duration) or math.isinf(duration):
         return FrameSamplePlan(count=0, timestamps=(), duration=0.0)
-    n = min(MAX_FRAME_SAMPLES, max(MIN_FRAME_SAMPLES, int(round(duration))))
+    n = min(max_samples, max(min_samples, int(round(duration))))
     interval = duration / (n + 1)
     stamps = tuple(interval * i for i in range(1, n + 1))
-    return FrameSamplePlan(count=n, timestamps=stamps, duration=float(duration))
+    return FrameSamplePlan(count=n, timestamps=stamps, duration=float(duration), mode=mode)
+
+
+def song_frame_plan(duration: float) -> FrameSamplePlan:
+    """Roughly one frame per second, denser than the even plan, for chord/tab reels."""
+    return frame_sample_plan(
+        duration,
+        max_samples=MAX_SONG_FRAME_SAMPLES,
+        min_samples=MIN_SONG_FRAME_SAMPLES,
+        mode="dense",
+    )
+
+
+def album_cue_plan(
+    segments: list[tuple[float, float, str]], duration: float
+) -> FrameSamplePlan:
+    """Frames at spoken album boundaries: 1-2 per cue, just after the name is said.
+
+    A cue is a Whisper segment that names "Title by Artist" or uses an
+    "next up / starting with / finally" style phrase. Cues closer than
+    MIN_CUE_GAP_SECONDS collapse into one. Returns an empty plan when no cue fires.
+    """
+    if duration <= 0 or math.isnan(duration) or math.isinf(duration):
+        return FrameSamplePlan(count=0, timestamps=(), duration=0.0, mode="cue")
+    cues: list[tuple[float, float]] = []
+    for start, end, text in segments:
+        if not (ALBUM_CUE_RE.search(text) or extract_album_mentions(text)):
+            continue
+        if cues and start - cues[-1][0] < MIN_CUE_GAP_SECONDS:
+            continue
+        cues.append((start, end))
+        if len(cues) >= MAX_ALBUM_CUES:
+            break
+    latest = max(duration - 0.1, 0.0)
+    stamps: list[float] = []
+    for start, end in cues:
+        first = min(start + CUE_AFTER_START_SECONDS, latest)
+        stamps.append(first)
+        second = min(max(end, start) + CUE_AFTER_END_SECONDS, latest)
+        if second - first >= 1.0:
+            stamps.append(second)
+    stamps = sorted(set(round(t, 3) for t in stamps))
+    return FrameSamplePlan(
+        count=len(stamps), timestamps=tuple(stamps), duration=float(duration), mode="cue"
+    )
 
 
 def extract_text(
@@ -119,16 +183,22 @@ def extract_text(
         if whisper.text:
             result.transcript = whisper.text
             result.sources_used.append("whisper")
+        result.segments = list(getattr(whisper, "segments", None) or [])
         result.skipped.extend(whisper.skipped)
 
-        # Silent / on-screen-text reels: sample frames when speech did not help.
-        if not caption_sufficient(result.combined_text):
+        # Music reels always get frames (album title cards, chord charts). Other
+        # reels sample frames only when speech did not help.
+        music_mode = _music_mode(result.combined_text)
+        if music_mode or not caption_sufficient(result.combined_text):
             frames = _frame_ocr_video(
                 videos[0],
                 shortcode=fetched.ref.shortcode,
                 url=fetched.ref.url,
                 repo_root=repo_root,
+                music_mode=music_mode,
+                segments=result.segments,
             )
+            result.frames = list(getattr(frames, "frames", None) or [])
             if frames.text:
                 merged = "\n\n".join(
                     p for p in (result.ocr_text, frames.text) if p.strip()
@@ -168,6 +238,17 @@ def carousel_slide_images(fetched: FetchResult) -> list[Path]:
 class _Piece:
     text: str = ""
     skipped: list[str] = field(default_factory=list)
+    segments: list[tuple[float, float, str]] = field(default_factory=list)
+    frames: list[tuple[float, str]] = field(default_factory=list)
+
+
+def _music_mode(text: str) -> str:
+    """"song" for tabs/chords reels, "album" for album recs/demos, else empty."""
+    if is_song_text(text):
+        return "song"
+    if classify(text) == "album":
+        return "album"
+    return ""
 
 
 def _frame_ocr_video(
@@ -176,12 +257,14 @@ def _frame_ocr_video(
     shortcode: str,
     url: str,
     repo_root: Path | None,
+    music_mode: str = "",
+    segments: list[tuple[float, float, str]] | None = None,
 ) -> _Piece:
     duration = probe_duration(video)
     if duration is None or duration <= 0:
         return _Piece(skipped=["ocr-frames: could not probe video duration"])
 
-    plan = frame_sample_plan(duration)
+    plan = _plan_for(duration, music_mode, segments or [])
     if plan.count == 0:
         return _Piece(skipped=["ocr-frames: empty sample plan"])
 
@@ -204,6 +287,7 @@ def _frame_ocr_video(
                 "shortcode": shortcode,
                 "url": url,
                 "duration": plan.duration,
+                "mode": plan.mode,
                 "interval": plan.interval,
                 "frame_count": 0,
                 "timestamps": list(plan.timestamps),
@@ -221,19 +305,54 @@ def _frame_ocr_video(
             "shortcode": shortcode,
             "url": url,
             "duration": plan.duration,
+            "mode": plan.mode,
             "interval": plan.interval,
             "frame_count": len(frame_paths),
             "timestamps": list(plan.timestamps),
             "files": [p.name for p in frame_paths],
         },
     )
+    frame_refs = _frame_refs(frame_paths, plan.timestamps, shortcode, repo_root)
 
     ocr = _ocr_images(frame_paths)
     text = _dedupe_ocr_lines(ocr.text) if ocr.text else ""
     skipped = list(sampled.skipped) + list(ocr.skipped)
     if not text and not skipped:
         skipped.append("ocr-frames: OCR returned no text")
-    return _Piece(text=text, skipped=skipped)
+    return _Piece(text=text, skipped=skipped, frames=frame_refs)
+
+
+def _frame_refs(
+    frame_paths: list[Path],
+    timestamps: tuple[float, ...],
+    shortcode: str,
+    repo_root: Path | None,
+) -> list[tuple[float, str]]:
+    """(timestamp, archive-relative path) for frames that were copied to archive/."""
+    if repo_root is None or not shortcode:
+        return []
+    refs: list[tuple[float, str]] = []
+    for path in frame_paths:
+        match = re.search(r"frame-(\d+)", path.name)
+        if not match:
+            continue
+        idx = int(match.group(1)) - 1
+        if not 0 <= idx < len(timestamps):
+            continue
+        refs.append((float(timestamps[idx]), f"archive/frames/{shortcode}/{path.name}"))
+    return refs
+
+
+def _plan_for(
+    duration: float, music_mode: str, segments: list[tuple[float, float, str]]
+) -> FrameSamplePlan:
+    if music_mode == "song":
+        return song_frame_plan(duration)
+    if music_mode == "album":
+        cue = album_cue_plan(segments, duration)
+        if cue.count > 0:
+            return cue
+    return frame_sample_plan(duration)
 
 
 def probe_duration(video: Path) -> float | None:
@@ -499,9 +618,14 @@ def _whisper_faster(path: Path) -> _Piece:
 
     try:
         model = _get_whisper_model()
-        segments, _info = model.transcribe(str(path))
-        text = " ".join(seg.text.strip() for seg in segments if getattr(seg, "text", "").strip())
-        return _Piece(text=text.strip())
+        raw_segments, _info = model.transcribe(str(path))
+        timed: list[tuple[float, float, str]] = []
+        for seg in raw_segments:
+            seg_text = getattr(seg, "text", "").strip()
+            if seg_text:
+                timed.append((float(seg.start), float(seg.end), seg_text))
+        text = " ".join(t for _s, _e, t in timed)
+        return _Piece(text=text.strip(), segments=timed)
     except Exception as exc:  # noqa: BLE001
         return _Piece(skipped=[f"whisper: faster-whisper failed ({exc})"])
 

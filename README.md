@@ -1,6 +1,6 @@
 # gram-gatherer
 
-Paste Instagram post/reel URLs (or drain a Twos list). A Python CLI extracts recipes, books, albums, workouts, and other items into searchable markdown under `library/`. Twos can be the capture inbox and the place extracted text lands again — either via Cursor’s Twos MCP or the Twos REST API.
+Paste Instagram post/reel URLs (or drain a Twos list). A Python CLI extracts recipes, books, albums, songs (tabs/chords), workouts, and other items into searchable markdown under `library/`. Twos can be the capture inbox and the place extracted text lands again — either via Cursor’s Twos MCP or the Twos REST API.
 
 ## What’s working now (Nov 2026)
 
@@ -10,6 +10,9 @@ Paste Instagram post/reel URLs (or drain a Twos list). A Python CLI extracts rec
 - **Carousel OCR only:** Tesseract runs only on **2+ stills with no video** (not reel thumbnails)
 - **HEIC/HEIF slides:** Instagram carousel thumbs in `.heic` are treated as images (`pillow-heif`)
 - **Reels → Whisper:** audio transcription when caption is thin
+- **Album lists:** `Title by Artist` lines and spoken sentences become an `## Albums` section; the poster is the **Curator**. A hook caption alone ("6 new albums") is not enough, so the reel is transcribed.
+- **Album demo screenshots:** Whisper keeps segment timestamps. Album reels get 1–2 frames per spoken cue ("starting with…", "next up…", "Title by Artist"), listed under `## Frames` and archived in `archive/frames/<shortcode>/`. No cues falls back to the even sample.
+- **Songs (tabs/chords):** chord/tab/capo/guitar reels become `library/songs/`. Frames are always sampled (about one per second, max 30), OCR'd, and chord lines become `**Chords:**` and `## Progression`. A caption that only says "chords in the video" is not sufficient, so media runs. Messy tabs stay in the archived frames.
 - **Silent reel frame OCR:** if Whisper is still thin, sample up to 12 frames by duration, OCR them, archive JPEGs under `archive/frames/`
 - **Cookies:** on this machine, **Opera** works best (`--cookies-from-browser opera`). The browser cookie database is copied once per run into `cache/cookies.txt`; later posts in that run reuse the file. Close Opera briefly if that first copy fails.
 
@@ -118,7 +121,7 @@ Each successful save still writes `library/...`. It also creates a Twos thing on
 
 ## Layout
 
-- `library/recipes/`, `library/books/`, `library/albums/`, `library/workouts/`, `library/other/` — one markdown file per item
+- `library/recipes/`, `library/books/`, `library/albums/`, `library/songs/`, `library/workouts/`, `library/other/` — one markdown file per item
 - `library/index.json` — shortcode → file path (dedup)
 - `cache/` — temporary downloads; `cache/<shortcode>/` is deleted after a successful save. `cache/cookies.txt` stays for the rest of the run (gitignored)
 - `archive/frames/` — sampled reel frames for OCR accuracy review (gitignored)

@@ -44,7 +44,7 @@ def _emit(payload: dict) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=(
-            "Extract a recipe, book, album, workout, or other item from Instagram. "
+            "Extract a recipe, book, album, song (tabs/chords), workout, or other item from Instagram. "
             "Pass one URL, --from-file (MCP path), or --from-twos (REST)."
         )
     )

@@ -142,7 +142,7 @@ def gather(
                 shortcode=ref.shortcode,
                 url=ref.url,
                 message=(
-                    "Caption is too thin to extract a recipe, book, album, or workout, and no "
+                    "Caption is too thin to extract a recipe, book, album, song, or workout, and no "
                     "media was downloaded. Paste the caption and/or drop the video "
                     "or screenshots, then re-run with --caption / --media."
                 ),

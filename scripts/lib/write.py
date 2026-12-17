@@ -66,13 +66,9 @@ def render_markdown(ref: InstagramRef, item: StructuredItem, extracted: ExtractR
             lines.extend(f"- {entry}" for entry in item.books)
             lines.append("")
     elif item.item_type == "album":
-        lines.extend(
-            [
-                f"**Artist:** {item.fields.get('artist', item.author)}",
-                f"**Notes:** {item.fields.get('notes', '')}",
-                "",
-            ]
-        )
+        lines.extend(_album_body(item))
+    elif item.item_type == "song":
+        lines.extend(_song_body(item))
     elif item.item_type == "workout":
         lines.extend(_workout_body(item, author))
     else:
@@ -82,6 +78,7 @@ def render_markdown(ref: InstagramRef, item: StructuredItem, extracted: ExtractR
                 "",
             ]
         )
+    lines.extend(_frames_section(extracted))
     lines.extend(["## Raw", "", extracted.combined_text.strip() or "_No extracted text._", ""])
     return "\n".join(lines)
 
@@ -113,4 +110,49 @@ def _workout_body(item: StructuredItem, author: str) -> list[str]:
     else:
         lines.append("- ")
     lines.extend(["", ""])
+    return lines
+
+
+def _album_body(item: StructuredItem) -> list[str]:
+    if not item.albums:
+        return [
+            f"**Artist:** {item.fields.get('artist', item.author)}",
+            f"**Notes:** {item.fields.get('notes', '')}",
+            "",
+        ]
+    lines = [
+        f"**Curator:** {item.fields.get('curator', '') or item.author}",
+        f"**Notes:** {item.fields.get('notes', '')}",
+        "",
+        "## Albums",
+    ]
+    lines.extend(f"- {entry}" for entry in item.albums)
+    lines.append("")
+    return lines
+
+
+def _song_body(item: StructuredItem) -> list[str]:
+    lines = [
+        f"**Artist:** {item.fields.get('artist', '')}",
+        f"**Key / capo:** {item.fields.get('key_capo', '')}",
+        f"**Chords:** {', '.join(item.chords)}",
+        "",
+        "## Progression",
+    ]
+    if item.progressions:
+        lines.extend(f"- {entry}" for entry in item.progressions)
+    else:
+        lines.append("- ")
+    lines.append("")
+    return lines
+
+
+def _frames_section(extracted: ExtractResult) -> list[str]:
+    frames = extracted.frames
+    if not isinstance(frames, list) or not frames:
+        return []
+    lines = ["## Frames"]
+    for stamp, rel_path in frames:
+        lines.append(f"- t={stamp:.1f}s — {rel_path}")
+    lines.append("")
     return lines
