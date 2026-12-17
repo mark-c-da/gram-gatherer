@@ -1,6 +1,6 @@
 ---
 name: gram-gatherer
-description: Extracts recipes, books, albums, workouts, and other items from Instagram post and reel URLs into one markdown file per item. Use when the user pastes an Instagram link, asks to gather or extract a saved post or reel, or wants to add it to the library.
+description: Extracts recipes, books, albums, songs (tabs/chords), workouts, and other items from Instagram post and reel URLs into one markdown file per item. Use when the user pastes an Instagram link, asks to gather or extract a saved post or reel, or wants to add it to the library.
 ---
 
 # Gram-gatherer
@@ -88,7 +88,8 @@ Caption is the first content check, not a fallback. Do not skip ahead to OCR or 
 1. **Caption** (yt-dlp metadata or a pasted caption). If it already names the recipe, books, album, or workout, write the file and stop. No download, OCR, or Whisper.
 2. **Carousel only** — OCR (Tesseract) when there are **2+ stills and no video**. Never OCR reel/video thumbnails or a lone oEmbed thumb. HEIC/HEIF slides are included.
 3. **Reel / video** — Whisper on audio. If caption+Whisper are still thin, **sample frames by duration** (max 12), OCR them (`ocr-frames`), and copy JPEGs to `archive/frames/<shortcode>/` for accuracy review (gitignored; cache still clears after save).
-4. Missing Whisper/ffmpeg/Tesseract is a skip, not a hard fail.
+4. **Music reels** (album or song) always sample frames, even when Whisper is rich. Album reels use cue-timed frames (1–2 per spoken album cue, from Whisper segment timestamps); song reels use dense frames (about 1/s, max 30). Frames are archived and listed under `## Frames`.
+5. Missing Whisper/ffmpeg/Tesseract is a skip, not a hard fail.
 
 ## Dedup
 
@@ -100,7 +101,7 @@ If `status` is `duplicate`, report the path and stop.
 
 One file per item: `library/<type>/{shortcode}-{slug}.md`
 
-Types: `recipes` | `books` | `albums` | `workouts` | `other`
+Types: `recipes` | `books` | `albums` | `songs` | `workouts` | `other`
 
 Frontmatter must keep `url`, `shortcode`, `type`, `author`, `extracted_at`, `sources_used`.
 
@@ -140,11 +141,39 @@ When tidying after `saved`, keep frontmatter and the `## Raw` section. Improve t
 ```markdown
 # Title
 
-**Artist:** name
+**Curator:** poster
 **Notes:**
+
+## Albums
+- *Title* — Artist
+
+## Frames
+- t=12.4s — archive/frames/SHORTCODE/frame-01.jpg
 
 ## Raw
 ```
+
+When no `Title by Artist` pairs are found, the file keeps `**Artist:**` / `**Notes:**` only. Fix fuzzy Whisper spellings by hand.
+
+### Song (tabs / chords)
+
+```markdown
+# Title
+
+**Artist:**
+**Key / capo:**
+**Chords:** Am, F, C, G
+
+## Progression
+- Verse: Am F C G
+
+## Frames
+- t=3.0s — archive/frames/SHORTCODE/frame-03.jpg
+
+## Raw
+```
+
+OCR on tabs is rough; treat the archived frames as the source of truth.
 
 ### Workout
 
@@ -202,7 +231,7 @@ Path chooser: [docs/PATHS.md](../../../docs/PATHS.md).
 
 After a successful save:
 
-- **Type:** recipe | book | album | workout | other
+- **Type:** recipe | book | album | song | workout | other
 - **File:** `library/...`
 - **Sources:** caption / ocr / whisper / user-paste / ocr-frames
 - **Skipped:** whatever the JSON listed

@@ -7,7 +7,7 @@ import re
 from lib.parse import parse_instagram_url
 
 IG_URL_RE = re.compile(
-    r"https?://(?:www\.)?(?:instagram\.com|instagr\.am)/(?:p|reel|reels|tv)/[A-Za-z0-9_-]+/?",
+    r"https?://(?:www\.)?(?:instagram\.com|instagr\.am)/(?:(?:p|reel|reels|tv)|share(?:/(?:p|reel|reels|tv))?)/[A-Za-z0-9_-]+/?",
     re.IGNORECASE,
 )
 
